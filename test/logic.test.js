@@ -7,7 +7,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { pendingCards } from '../src/activities.js';
-import { userAgentFor } from '../src/browser.js';
+import { parseActivePort, userAgentFor } from '../src/browser.js';
 import { outsideHome } from '../src/commands.js';
 import { History, normalize } from '../src/history.js';
 import { acceptLanguage, cookieHeader, storeCookies } from '../src/http.js';
@@ -129,6 +129,16 @@ test('navegador: o user-agent leva a versao principal do Edge que sera aberto', 
   );
   assert.equal(userAgentFor(''), null);
   assert.equal(userAgentFor('lixo'), null);
+});
+
+test('porta de depuracao: le a porta real e o caminho do DevToolsActivePort', () => {
+  assert.deepEqual(parseActivePort('51234\n/devtools/browser/abc-123\n'), { port: 51234, wsPath: '/devtools/browser/abc-123' });
+  assert.deepEqual(parseActivePort('9222\r\n/devtools/browser/x'), { port: 9222, wsPath: '/devtools/browser/x' });
+  assert.equal(parseActivePort(''), null);
+  assert.equal(parseActivePort('lixo\n/devtools/browser/x'), null);
+  assert.equal(parseActivePort('0\n/devtools/browser/x'), null);
+  assert.equal(parseActivePort('9222'), null);
+  assert.equal(parseActivePort('9222\n/outra/coisa'), null);
 });
 
 test('cookies: cookie Secure nunca sai numa URL sem https', () => {

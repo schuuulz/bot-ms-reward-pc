@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { config } from './config.js';
@@ -7,16 +8,72 @@ import { sleep } from './human.js';
 import { setProfileLanguages } from './profile.js';
 import { powershell } from './win.js';
 
-const endpoint = () => `http://127.0.0.1:${config.port}`;
+/**
+ * Le o DevToolsActivePort que todo Edge aberto com depuracao grava no proprio perfil: a porta real
+ * na 1a linha e o caminho do navegador ("/devtools/browser/<guid>") na 2a. null se ilegivel.
+ */
+export function parseActivePort(text) {
+  const [first = '', second = ''] = String(text).split(/\r?\n/);
+  const port = Number(first.trim());
+  const wsPath = second.trim();
+  if (!Number.isInteger(port) || port < 1 || port > 65535 || !wsPath.startsWith('/devtools/browser/')) return null;
+  return { port, wsPath };
+}
 
-/** Ha um Edge do bot aberto (respondendo na porta de depuracao)? */
-export async function cdpAlive() {
+/** Linha de comando do navegador que responde por CDP nesta porta; '' se nao ha ou nao respondeu. */
+async function commandLineAt(port) {
+  let ws;
   try {
-    const r = await fetch(`${endpoint()}/json/version`, { signal: AbortSignal.timeout(1500) });
-    return r.ok;
+    const r = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1500) });
+    const { webSocketDebuggerUrl } = await r.json();
+    ws = new WebSocket(webSocketDebuggerUrl);
+    return await new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(''), 5000);
+      const done = (value) => (clearTimeout(timer), resolve(value));
+      ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'SystemInfo.getInfo' }));
+      ws.onmessage = (e) => done(JSON.parse(e.data).result?.commandLine ?? '');
+      ws.onerror = ws.onclose = () => done('');
+    });
   } catch {
-    return false;
+    return '';
+  } finally {
+    ws?.close();
   }
+}
+
+/**
+ * Endereco CDP do Edge do bot, ou null se ele nao esta aberto. O bot reconhece o proprio Edge
+ * pelo perfil na linha de comando, nao pela porta: outro navegador com depuracao na porta
+ * preferida, ou na de um DevToolsActivePort velho, nao e confundido com ele.
+ */
+async function botEndpoint() {
+  const ports = [config.port];
+  try {
+    // So existe (atual) quando o Edge abriu com a porta 0; ver openBrowser.
+    const active = parseActivePort(fs.readFileSync(path.join(config.profileDir, 'DevToolsActivePort'), 'utf8'));
+    if (active && active.port !== config.port) ports.push(active.port);
+  } catch {
+    /* sem arquivo: so a porta preferida */
+  }
+  const profile = config.profileDir.toLowerCase();
+  for (const port of ports) {
+    if ((await commandLineAt(port)).toLowerCase().includes(profile)) return `http://127.0.0.1:${port}`;
+  }
+  return null;
+}
+
+/** Ha um Edge do bot aberto? */
+export async function cdpAlive() {
+  return (await botEndpoint()) !== null;
+}
+
+/** Da para o Edge escutar nesta porta? */
+function portFree(port) {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once('error', () => resolve(false));
+    server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
+  });
 }
 
 /** User-agent que o Edge de uma versao ("157.0.4341.60") usa em modo normal; null se ilegivel. */
@@ -66,19 +123,23 @@ const PROFILE_ARGS = [
 
 /**
  * Abre o Edge de verdade (processo normal, sem flags de automacao) com o perfil do bot
- * e conecta via CDP. Se ja houver um Edge do bot aberto na porta, so conecta nele.
+ * e conecta via CDP. Se ja houver um Edge do bot aberto, so conecta nele.
  */
 export async function openBrowser({ headless = config.headless } = {}) {
   let spawned = false;
-  if (!(await cdpAlive())) {
+  let url = await botEndpoint();
+  if (!url) {
     const exe = findEdge();
     if (!exe) throw new Error('msedge.exe nao encontrado; ajuste edgePaths em data/config.json');
     fs.mkdirSync(config.profileDir, { recursive: true });
     setProfileLanguages(config.languages); // o Edge esta fechado: e a hora de acertar o idioma
+    // config.port e so a preferida. Ocupada por outro programa, o Edge abre com a porta 0 (o
+    // Windows escolhe uma livre) e a porta real vem do DevToolsActivePort.
+    const port = (await portFree(config.port)) ? config.port : 0;
     spawn(
       exe,
       [
-        `--remote-debugging-port=${config.port}`,
+        `--remote-debugging-port=${port}`,
         `--user-data-dir=${config.profileDir}`,
         ...PROFILE_ARGS,
         ...(headless ? await headlessArgs(exe) : []),
@@ -88,19 +149,19 @@ export async function openBrowser({ headless = config.headless } = {}) {
     ).unref();
     spawned = true;
     const deadline = Date.now() + 30000;
-    while (!(await cdpAlive())) {
-      if (Date.now() > deadline) throw new Error(`Edge nao abriu a porta ${config.port}`);
+    while (!(url = await botEndpoint())) {
+      if (Date.now() > deadline) throw new Error('o Edge do bot nao abriu a porta de depuracao');
       await sleep(500);
     }
   }
-  const browser = await chromium.connectOverCDP(endpoint());
+  const browser = await chromium.connectOverCDP(url);
   const cdp = await browser.newBrowserCDPSession();
-  // Quem responde na porta precisa ser o Edge do bot (o do perfil dele). Outro navegador aberto
-  // com depuracao na mesma porta nao pode ser controlado por engano.
+  // Segunda barreira: quem responde precisa ser o Edge do perfil do bot. Outro navegador nao pode
+  // ser controlado por engano.
   const { commandLine = '' } = await cdp.send('SystemInfo.getInfo').catch(() => ({}));
   if (!commandLine.toLowerCase().includes(config.profileDir.toLowerCase())) {
     await browser.close().catch(() => {}); // so desconecta
-    throw new Error(`a porta ${config.port} esta em uso por outro navegador, nao pelo Edge do bot; feche-o ou mude "port" em data/config.json`);
+    throw new Error(`o navegador em ${url} nao e o Edge do bot; feche-o e rode de novo`);
   }
   // O bot nunca baixa nada: nem resultado de busca, nem pagina de card.
   await cdp.send('Browser.setDownloadBehavior', { behavior: 'deny' }).catch(() => {});

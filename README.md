@@ -37,7 +37,7 @@ apague o exe e essa pasta.
 
 ### Atualizar
 
-O menu mostra a versão em uso (`msr v2.1.3`). Toda vez que é aberto, o msr consulta a última
+O menu mostra a versão em uso (`msr v2.1.4`). Toda vez que é aberto, o msr consulta a última
 versão publicada no GitHub. Havendo versão nova, aparece o aviso e a opção **Quero Atualizar** no
 menu. Nada é atualizado sem você escolher, e as execuções agendadas não consultam nada.
 
@@ -129,8 +129,9 @@ o Bing parar de creditar as buscas, se o formato do site mudar ou se der erro.
   lugar não serve. Isso não protege contra um programa malicioso rodando na sua própria sessão
   do Windows, que alcança os dados do bot como alcançaria os do seu navegador.
 - **Navegador do bot**: nunca baixa arquivos, não carrega extensões e roda com a sandbox normal
-  do Edge. O bot só controla o Edge do perfil dele: se outro navegador estiver usando a mesma
-  porta de depuração, ele recusa em vez de agir no navegador errado.
+  do Edge. O bot só controla o Edge do perfil dele, que ele reconhece pelo perfil e não pela
+  porta: se outro navegador estiver usando a porta de depuração, o bot abre o Edge dele em outra
+  porta livre em vez de agir no navegador errado.
 - **Cards**: só clica em cards que levam ao `bing.com`; nada de resgate, compra ou download.
 - **Atualização**: só baixa do repositório oficial, por https, e confere o SHA-256 antes de
   trocar o exe. As releases são imutáveis: depois de publicadas, os arquivos não podem ser
@@ -139,7 +140,7 @@ o Bing parar de creditar as buscas, se o formato do site mudar ou se der erro.
 - **Onde instalar**: dentro da sua pasta de usuário. Fora dela, outra conta do PC pode conseguir
   trocar o `msr.exe`, e o agendamento rodaria o arquivo dela na sua conta. O Diagnóstico avisa.
 - **PC compartilhado**: enquanto o bot roda, o Edge dele aceita controle por uma porta local
-  (`127.0.0.1:9222`) sem senha. Sites não alcançam essa porta, mas qualquer programa do próprio
+  (normalmente `127.0.0.1:9222`) sem senha. Sites não alcançam essa porta, mas qualquer programa do próprio
   PC, inclusive de outra conta do Windows, alcança e controla o navegador logado. Não use o msr
   num PC dividido com pessoas em quem você não confia.
 - **Texto de fora**: buscas e títulos vindos de sites têm os caracteres de controle removidos

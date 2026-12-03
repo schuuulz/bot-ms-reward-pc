@@ -10,7 +10,7 @@ const home = process.env.MSR_HOME ? path.resolve(process.env.MSR_HOME) : root;
 const dataDir = path.join(home, 'data');
 
 const defaults = {
-  port: 9222, // porta de depuracao (CDP) do Edge do bot
+  port: 9222, // porta de depuracao (CDP) preferida do Edge do bot; ocupada, ele usa outra livre
   edgePaths: [
     'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
     'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
