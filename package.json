@@ -16,6 +16,6 @@
     "package": "node scripts/package-release.js"
   },
   "dependencies": {
-    "playwright-core": "^1.50.0"
+    "playwright-core": "^1.65.2"
   }
 }
